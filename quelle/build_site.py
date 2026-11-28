@@ -1,23 +1,32 @@
 # -*- coding: utf-8 -*-
-"""Erzeugt die Werkzeugseiten der Website aus einer einzigen Quelle.
+"""Baut die Werkzeugseiten der Website aus einer einzigen Quelle.
 
 Hintergrund: Die urspruengliche Buildkette (website/src/app.html + build_site.py)
 ging am 12.11.2026 mit dem Arbeitsbereich verloren (D357). Beim Nacharbeiten der
-Bandliste am 28.11.2026 (D387) stellte sich heraus: Alle 21 ausgelieferten
-Werkzeugseiten sind **byte-identisch**. Die Seite erkennt am Pfad, welches
-Werkzeug sie zeigen soll. Damit ist `app.html` die vollstaendige Quelle, und
-dieses Skript ist der ganze Build.
+Bandliste am 28.11.2026 stellte sich heraus: Alle 21 ausgelieferten Werkzeugseiten
+waren byte-identisch; die Seite erkennt am Pfad, welches Werkzeug sie zeigt.
+
+Seit D388 ist die Seite aufgeteilt:
+
+    app.css    das Stylesheet
+    app.js     die ganze Anwendung
+    seite.html die 1 KB grosse Huelle, die beides laedt
+
+Dieses Skript schreibt die Huelle an die 21 Adressen und legt `app.css` und
+`app.js` einmal unter `werkzeuge/` ab. Der Gewinn: Eine Aenderung an Text oder
+Logik beruehrt nur noch `app.js` (oder `app.css`) – also eine Datei statt 21.
 
 Aufruf:   python3 build_site.py [ZIELORDNER]
 Standard-Zielordner ist ../website (ein Klon von pflegefahrplan-website).
 """
 import hashlib
 import os
-import shutil
 import sys
 
 HIER = os.path.dirname(os.path.abspath(__file__))
-QUELLE = os.path.join(HIER, 'app.html')
+HUELLE = os.path.join(HIER, 'seite.html')
+MITDATEIEN = [('app.css', os.path.join(HIER, 'app.css')),
+              ('app.js', os.path.join(HIER, 'app.js'))]
 
 # Die 21 Adressen: die Werkzeug-Startseite und 20 Werkzeuge.
 WERKZEUGE = [
@@ -28,36 +37,46 @@ WERKZEUGE = [
 ]
 
 
-def ziele():
+def seiten():
     yield os.path.join('werkzeuge', 'index.html')
     for w in WERKZEUGE:
         yield os.path.join('werkzeuge', w, 'index.html')
 
 
+def _schreiben(pfad, inhalt):
+    os.makedirs(os.path.dirname(pfad), exist_ok=True)
+    with open(pfad, 'wb') as f:
+        f.write(inhalt)
+
+
 def bauen(zielordner):
-    with open(QUELLE, 'rb') as f:
-        inhalt = f.read()
-    pruefsumme = hashlib.sha256(inhalt).hexdigest()
-    geschrieben = []
-    for rel in ziele():
-        pfad = os.path.join(zielordner, rel)
-        os.makedirs(os.path.dirname(pfad), exist_ok=True)
-        with open(pfad, 'wb') as f:
-            f.write(inhalt)
-        geschrieben.append(rel)
-    return pruefsumme, geschrieben
+    with open(HUELLE, 'rb') as f:
+        huelle = f.read()
+    for rel in seiten():
+        _schreiben(os.path.join(zielordner, rel), huelle)
+    for name, quelle in MITDATEIEN:
+        with open(quelle, 'rb') as f:
+            _schreiben(os.path.join(zielordner, 'werkzeuge', name), f.read())
+    return hashlib.sha256(huelle).hexdigest()
 
 
-def pruefen(zielordner, pruefsumme):
+def pruefen(zielordner, huellensumme):
     fehler = []
-    for rel in ziele():
+    for rel in seiten():
         pfad = os.path.join(zielordner, rel)
         if not os.path.exists(pfad):
             fehler.append('fehlt: ' + rel)
             continue
         with open(pfad, 'rb') as f:
-            if hashlib.sha256(f.read()).hexdigest() != pruefsumme:
+            if hashlib.sha256(f.read()).hexdigest() != huellensumme:
                 fehler.append('weicht ab: ' + rel)
+    for name, quelle in MITDATEIEN:
+        ziel = os.path.join(zielordner, 'werkzeuge', name)
+        if not os.path.exists(ziel):
+            fehler.append('fehlt: werkzeuge/' + name)
+            continue
+        if open(ziel, 'rb').read() != open(quelle, 'rb').read():
+            fehler.append('weicht ab: werkzeuge/' + name)
     return fehler
 
 
@@ -66,16 +85,16 @@ def main():
     ziel = os.path.abspath(ziel)
     if not os.path.isdir(ziel):
         sys.exit('Zielordner gibt es nicht: ' + ziel)
-    summe, geschrieben = bauen(ziel)
+    summe = bauen(ziel)
     fehler = pruefen(ziel, summe)
-    print('%d Seiten geschrieben nach %s' % (len(geschrieben), ziel))
-    print('SHA-256 der Quelle: %s' % summe)
+    print('21 Seiten + app.css + app.js geschrieben nach %s' % ziel)
+    print('SHA-256 der Huelle: %s' % summe)
     if fehler:
         print('PROBLEME:')
         for f in fehler:
             print(' -', f)
         sys.exit(1)
-    print('Alle 21 Seiten identisch mit der Quelle.')
+    print('Alles geschrieben und gegengeprueft.')
 
 
 if __name__ == '__main__':

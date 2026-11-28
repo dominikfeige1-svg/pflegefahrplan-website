@@ -495,8 +495,13 @@ function renderStart(){
   /* K-G-14: Aus dem E-Book nur die Werkzeuge des jeweiligen Bandes zeigen (?band=1 | 2 | 3 | 1-2), für die Sitzung gemerkt; ?band=alle zeigt alles */
   var qb = Q.get('band');
   try { if (qb) sessionStorage.setItem('pf_band', qb); else qb = sessionStorage.getItem('pf_band'); } catch (e) {}
-  var bands = qb === '1-2' ? [1,2] : (ORDER[+qb] ? [+qb] : [1,2]);
-  var filtered = !!qb && qb !== 'alle';
+  var qn = +qb;
+  /* D388: Bände ohne eigenen Werkzeugsatz (ab Band 4) zeigen alle Werkzeuge der Reihe, mit Hinweis statt stiller Umleitung */
+  var ohneEigene = !!qb && qb !== 'alle' && qb !== '1-2' && !ORDER[qn] && !!BANDNAME[qn];
+  var ALLE = Object.keys(ORDER).map(Number).sort(function(a,b){ return a - b; });
+  var bands = qb === '1-2' ? [1,2] : (ORDER[qn] ? [qn] : ALLE);
+  var filtered = !!qb && qb !== 'alle' && !ohneEigene;
+  if (ohneEigene) h += '<p class="intro">Für Band ' + qn + ' gibt es keine eigenen Werkzeuge. Hier sind alle Werkzeuge der Reihe \u2013 die Ideenbox unten passt zu jedem Kapitel.</p>';
   if (filtered) h += '<p class="intro"><a href="' + (SITE ? '/werkzeuge/?band=alle' : '#start') + '">Alle Werkzeuge der Reihe anzeigen</a></p>';
   bands.forEach(function(b){
     h += '<div class="bandhead">' + shape(b) + '<h2>' + BANDNAME[b] + '</h2></div><div class="tools">';
